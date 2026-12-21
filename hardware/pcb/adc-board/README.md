@@ -6,6 +6,8 @@ One assembled PCB that replaces the two stripboard ADC carriers, the eight ADS12
 
 **Firmware doesn't change.** The pin map and the ADC configuration (`0E C4 40 00`: AIN0−AIN1, gain 128, PGA on, 1 kSPS turbo, continuous, external reference REFP0/REFN0) are the same as on the stripboard build.
 
+**Power the Q from its own USB-C supply, and fit or remove the board only with the Q unplugged.** A computer's USB port can't keep a Q with this board on it running; see [Power](#power).
+
 | | |
 |---|---|
 | Board | 204.5 × 50 mm (54.7 mm at the header tabs), 2 layers, 1.6 mm FR4, 1 oz |
@@ -109,6 +111,12 @@ Checked with [`hardware/cad/src/check_adc_fit.py`](../../cad/src/check_adc_fit.p
 3. **Make the eight cable slots taller:** z 2.4 … 9.4 → **z 2.4 … 19.0**, same 6 mm width, at x ±85 and ±125 in both long walls. The plug and cable leave the JST at about z 15 – 18 (just under the board), 7 mm in from the wall, so a tall slot lets the cable run straight out instead of kinking down to the floor. If you'd rather keep the slots, the cable needs an S-bend of about 8 mm in the last 10 mm (**VERIFY** with a real plug).
 4. Rev A only: board corner notches (x beyond ±135.5, |y| beyond 18.5) cleared the lid posts. Rev B has no notches.
 
+## Power
+
+- **Run the Q from its own USB-C power supply, not a computer's USB port, whenever this board is on it.** On the first rev B batch (2026-12-21), a Q powered from a Mac's USB-C port browned out with the board on: it rebooted over and over, each boot cut off partway through startup with nothing in the log. On its own USB-C charger it boots and runs normally with the board on.
+- **You don't need the USB cable for anything else.** `tools/deploy.sh` already works over the network, and `tools/bench/flash.sh <sketch> --ssh` flashes the bench sketches over it too (it copies the build over your ssh key and flashes the MCU from the Q's Linux side).
+- **Put the board on or take it off only with the Q unplugged.** Hot-plugging resets the whole Q, Linux included, even on its own supply: the board's ~90 µF on 3V3 pulls the rail down as it goes on. Unplug the Q, swap, plug it back in; it takes 30–45 s to come back up.
+
 ## What changes for you, compared with the stripboard build
 
 - **Nothing in the firmware or config.** Same pins, same registers, same channel order. `signs` in the config still covers E+/E− swaps.
@@ -116,6 +124,7 @@ Checked with [`hardware/cad/src/check_adc_fit.py`](../../cad/src/check_adc_fit.p
 - The cable **shield/drain** has no pin on the 3-way XH. Cut it back and insulate it at both ends. If noise turns out worse than on the stripboard, ground the drain at the board end under a standoff screw (**VERIFY** on the bench).
 - The bridge resistors are 1.5 kΩ instead of 1 kΩ (same 0.1 % class, now 25 ppm/°C thin film). AIN1 sits at the same ~1.65 V, so the calibration procedure is the same. Recalibrate anyway, as with any new hardware.
 - No breakout modules, no headers to solder, no harness, no strip cuts. The bring-up checks in `docs/harness.md` §4–5 still apply. The `bench/spi_diag` sketch and `tools/bench/multi_cell.py` work unchanged.
+- **Testing a batch of assembled boards:** with the Q on its own supply (see [Power](#power)), flash the test sketch with `tools/bench/flash.sh bench/board_test --ssh` and run `tools/bench/board_test.py`. For each board, unplug the Q, swap the board and plug the Q back in. Once the Q is back online, a browser page gives pass/fail per channel (bus, supply, reference, divider, AIN0 shorts, noise, DRDY) and names the parts to look at. It needs no cells; JST test plugs (described in the script) also cover the S path.
 
 ## Ordering at PCBWay
 

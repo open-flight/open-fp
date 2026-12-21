@@ -48,10 +48,11 @@ def to_event(item) -> str:
 class Hub:
     """Fans events out to every connected page; replays the latest status to new ones."""
 
-    def __init__(self):
+    def __init__(self, sticky=("readback", "mode")):
         self._lock = threading.Lock()
         self._clients: list[queue.Queue] = []
         self._latest: dict[str, str] = {}  # event type (or voltage name) -> last event
+        self._sticky = sticky  # event types a newly opened page gets straight away
 
     def add(self) -> queue.Queue:
         q: queue.Queue = queue.Queue(maxsize=600)
@@ -70,7 +71,7 @@ class Hub:
         kind = json.loads(event)
         key = kind["type"] if kind["type"] != "voltage" else "voltage:" + kind["name"]
         with self._lock:
-            if key in ("readback", "mode") or key.startswith("voltage:"):
+            if key in self._sticky or key.startswith("voltage:"):
                 self._latest[key] = event
             for q in self._clients:
                 try:

@@ -229,7 +229,7 @@ Flash `bench/ads1220_all` again afterwards.
 
 ### Workflow gotchas
 
-- **Flashing needs USB-C to the Mac**; the tests and live views run over the network (SSH). `flash.sh` says "No UNO Q found on USB" right after the Q is replugged; wait a few seconds and run it again.
+- **Flashing works over USB-C to the Mac or over the network** (`flash.sh <sketch> --ssh`); the tests and live views run over the network (SSH). With the rev B ADC board on, power the Q from its own USB-C supply and use `--ssh` (see [`hardware/pcb/adc-board/README.md`](../hardware/pcb/adc-board/README.md#power)). Over USB, `flash.sh` says "No UNO Q found on USB" right after the Q is replugged; wait a few seconds and run it again.
 - **`Permission denied (publickey)`** from SSH: the key lives in a password manager's SSH agent (1Password here) that has locked. Unlock it and retry.
 - A key sent to the sketch in the first second or two after `arduino-app-cli monitor` connects is lost. The tools wait for output before sending.
 - The bench loop misses ~30 % of conversions and reads ~10 % twice (`repeats`), because each `Monitor` print blocks it. Expected for the bench sketch; the real firmware batches its output.

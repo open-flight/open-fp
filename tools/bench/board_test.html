@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ADC board test</title>
+<style>
+  :root { --ok: #1f8f4e; --bad: #c93c3c; --wait: #6b7280; --busy: #2563eb; --warn: #b7791f;
+          --bg: #f6f7f9; --card: #fff; --line: #e3e6ea; --ink: #1f2328; --soft: #5f6670; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.4 -apple-system, system-ui, sans-serif; background: var(--bg);
+         color: var(--ink); }
+  header { display: flex; gap: 16px; align-items: center; padding: 10px 20px;
+           border-bottom: 1px solid var(--line); background: var(--card); flex-wrap: wrap; }
+  header h1 { font-size: 16px; margin: 0 8px 0 0; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--soft); }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--wait); }
+  .online .dot { background: var(--ok); } .offline .dot { background: var(--bad); }
+  .connecting .dot { background: var(--warn); }
+  .spacer { flex: 1; }
+  button { font: inherit; padding: 6px 14px; border-radius: 6px; border: 1px solid var(--line);
+           background: var(--card); cursor: pointer; }
+  button:hover { border-color: var(--soft); }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 20px; padding: 20px; }
+  @media (max-width: 1150px) { main { grid-template-columns: minmax(0, 1fr); } }
+  aside { min-width: 0; }
+  #status { border-radius: 12px; padding: 22px 28px; color: #fff; background: var(--wait);
+            display: flex; align-items: baseline; gap: 24px; flex-wrap: wrap; }
+  #status.PASS { background: var(--ok); } #status.FAIL { background: var(--bad); }
+  #status.testing { background: var(--busy); }
+  #verdict { font-size: 64px; font-weight: 700; line-height: 1; letter-spacing: -1px; }
+  #sub { font-size: 18px; opacity: .92; }
+  #message { margin-top: 12px; padding: 10px 14px; border-radius: 8px; background: #fff4e0;
+             color: #7a4b00; display: none; }
+  #problems { margin: 14px 0 0; padding-left: 20px; color: var(--bad); }
+  #problems li { margin: 3px 0; }
+  .grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px;
+          margin-top: 16px; }
+  .stale .grid, .stale #problems { opacity: .45; }
+  .tile { background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+          padding: 10px 12px; border-top: 4px solid var(--line); }
+  .tile.ok { border-top-color: var(--ok); } .tile.bad { border-top-color: var(--bad); }
+  .tile h3 { margin: 0 0 6px; font-size: 18px; display: flex; justify-content: space-between; }
+  .tile h3 small { font-size: 12px; color: var(--soft); font-weight: 400; }
+  .row { display: flex; justify-content: space-between; gap: 8px; font-size: 13px;
+         border-top: 1px dashed var(--line); padding: 3px 0; }
+  .row .v { color: var(--soft); text-align: right; font-variant-numeric: tabular-nums;
+            white-space: nowrap; }
+  .row.bad .n, .row.bad .v { color: var(--bad); font-weight: 600; }
+  .hint { font-size: 12px; color: var(--bad); margin: 0 0 4px; }
+  #boardchecks { margin-top: 12px; display: flex; gap: 12px; flex-wrap: wrap; }
+  aside h2 { font-size: 14px; margin: 0 0 8px; color: var(--soft); font-weight: 600; }
+  #tally { font-size: 14px; margin-bottom: 14px; }
+  #history { list-style: none; margin: 0; padding: 0; }
+  #history li { background: var(--card); border: 1px solid var(--line); border-radius: 8px;
+                padding: 6px 10px; margin-bottom: 6px; font-size: 13px; }
+  #history b.PASS { color: var(--ok); } #history b.FAIL { color: var(--bad); }
+  #history .why { color: var(--soft); font-size: 12px; overflow-wrap: anywhere; }
+  .muted { color: var(--soft); font-size: 13px; }
+  #logpath { overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<header>
+  <h1>ADC board test</h1>
+  <span id="link" class="pill connecting"><span class="dot"></span><span id="linktext">connecting</span></span>
+  <span id="mode" class="pill"></span>
+  <span class="spacer"></span>
+  <label class="pill"><input type="checkbox" id="sound"> sound</label>
+  <button id="test" title="Test whatever is on the Q now, even if no ADC answers">Test now</button>
+</header>
+<main>
+  <section id="board">
+    <div id="status"><div id="verdict">…</div><div id="sub"></div></div>
+    <div id="message"></div>
+    <ul id="problems"></ul>
+    <div class="grid" id="grid"></div>
+    <div id="boardchecks"></div>
+  </section>
+  <aside>
+    <div id="tally"></div>
+    <h2>Recent boards</h2>
+    <ul id="history"></ul>
+    <p class="muted" id="logpath"></p>
+  </aside>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+let state = null, lastResult = null, audio = null;
+
+$("test").onclick = () => fetch("/key/t", {method: "POST"});
+$("sound").onchange = (e) => { if (e.target.checked && !audio) audio = new AudioContext(); };
+
+function beep(pass) {
+  if (!audio || !$("sound").checked) return;
+  const notes = pass ? [[880, 0], [1320, 0.12]] : [[220, 0], [180, 0.25]];
+  for (const [f, t] of notes) {
+    const o = audio.createOscillator(), g = audio.createGain();
+    o.type = pass ? "sine" : "square"; o.frequency.value = f;
+    g.gain.setValueAtTime(0.15, audio.currentTime + t);
+    g.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + t + (pass ? 0.15 : 0.35));
+    o.connect(g).connect(audio.destination);
+    o.start(audio.currentTime + t); o.stop(audio.currentTime + t + 0.4);
+  }
+}
+
+function renderLink(s) {
+  const quiet = s.link === "online" && s.last_heard && Date.now() / 1000 - s.last_heard > 6;
+  const link = quiet ? "connecting" : s.link;
+  $("link").className = "pill " + link;
+  let text = {online: "Q online", connecting: "connecting to the Q", offline: "Q offline"}[s.link];
+  if (quiet) text = "Q quiet: is bench/board_test still running on it?";
+  if (s.link !== "online" && s.link_detail) text += " · " + s.link_detail;
+  $("linktext").textContent = text;
+}
+
+function render(s) {
+  state = s;
+  renderLink(s);
+  $("mode").textContent = s.plugs ? "test plugs required in every JST"
+                                  : "no test plugs: JST pins and S path not tested";
+  const r = s.result;
+  const st = $("status");
+  if (s.phase === "testing") {
+    st.className = "testing"; $("verdict").textContent = "Testing…";
+    $("sub").textContent = "board #" + s.next;
+  } else if (s.phase === "done" && r) {
+    st.className = r.verdict; $("verdict").textContent = r.verdict;
+    $("sub").textContent = "board #" + r.n + " · unplug the Q's power, then take it off";
+  } else {
+    st.className = ""; $("verdict").textContent = "Put a board on";
+    $("sub").textContent = "next is #" + s.next +
+      " · Q unplugged: board on, then power · tested once the Q is back online";
+  }
+  $("board").classList.toggle("stale", s.phase !== "done");
+  $("message").style.display = s.message ? "block" : "none";
+  $("message").textContent = s.message;
+  $("problems").innerHTML = r && s.phase !== "testing"
+    ? r.problems.map((p) => `<li>${esc(p)}</li>`).join("") : "";
+  $("grid").innerHTML = r && s.phase !== "testing" ? Object.entries(r.channels).map(([ch, c]) => `
+    <div class="tile ${c.ok ? "ok" : "bad"}">
+      <h3>${ch} <small>${esc(c.parts)}</small></h3>
+      ${c.checks.map((k) => `
+        <div class="row ${k.ok === true ? "" : "bad"}"><span class="n">${k.name}</span>
+          <span class="v">${esc(k.value)}</span></div>
+        ${k.ok === true || !k.hint ? "" : `<p class="hint">${esc(k.hint)}</p>`}`).join("")}
+    </div>`).join("") : "";
+  $("boardchecks").innerHTML = r && s.phase !== "testing" ? r.board.map((k) => `
+    <div class="tile ${k.ok ? "ok" : "bad"}" style="min-width:220px">
+      <div class="row ${k.ok ? "" : "bad"}"><span class="n">${k.name}</span>
+        <span class="v">${esc(k.value)}</span></div>
+      ${k.ok || !k.hint ? "" : `<p class="hint">${esc(k.hint)}</p>`}</div>`).join("") : "";
+  $("tally").innerHTML = `This run: <b style="color:var(--ok)">${s.passed} passed</b>,
+    <b style="color:var(--bad)">${s.failed} failed</b> · ${s.logged} in the log`;
+  $("history").innerHTML = s.history.map((h) => `
+    <li>#${h.n} <b class="${h.verdict}">${h.verdict}</b> <span class="muted">${h.time}</span>
+      ${h.why ? `<div class="why">${esc(h.why)}</div>` : ""}</li>`).join("");
+  $("logpath").textContent = "Log: " + s.log;
+  if (r && lastResult !== null && r.n !== lastResult) beep(r.verdict === "PASS");
+  lastResult = r ? r.n : 0;
+}
+
+const es = new EventSource("/events");
+es.onmessage = (e) => { const s = JSON.parse(e.data); if (s.type === "state") render(s); };
+es.onerror = () => { $("link").className = "pill offline";
+                     $("linktext").textContent = "page lost board_test.py: is it still running?"; };
+setInterval(() => state && renderLink(state), 2000);
+</script>
+</body>
+</html>
