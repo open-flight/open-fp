@@ -295,14 +295,28 @@ def _hex(regs) -> str:
 class Monitor:
     """Streams and parses `arduino-app-cli monitor` output from the board over SSH."""
 
-    def __init__(self, host: str, source=None, parse=None):
+    def __init__(self, host: str, source=None, parse=None, tty: bool = False):
         self.q: queue.Queue = queue.Queue()
         self.parse = parse or parse_line  # sketch-specific line parser
         self.proc = None
         if source is None:
+            # Without a terminal the Q's monitor holds its output in a buffer of a few KB: fine
+            # for sketches that stream, but a few short lines can sit there for minutes. With
+            # tty, each line comes through at once, a key reaches the sketch without Enter or
+            # echo, and the monitor on the Q stops when ssh does.
+            remote = ["arduino-app-cli", "monitor"]
+            if tty:
+                remote = ["stty -echo -icanon min 1 time 0; exec arduino-app-cli monitor"]
             # Long-lived: the stream is read by a thread until close() terminates it.
             self.proc = subprocess.Popen(  # pylint: disable=consider-using-with
-                ["ssh", "-o", "BatchMode=yes", f"arduino@{host}", "arduino-app-cli", "monitor"],
+                [
+                    "ssh",
+                    *(["-tt"] if tty else []),
+                    "-o",
+                    "BatchMode=yes",
+                    f"arduino@{host}",
+                    *remote,
+                ],
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
